@@ -552,8 +552,10 @@ def RIC_interpolate(
         linearity_thrshld: default 5, tolerance for linearity, in degrees
         schedule: default "automatic", the scheduling to be used when generating the
             path. Can be "from_both" which builds it from the endpoints in,
-            "from_start", or "from_end". "automatic" attempts each in that order,
-            returning the first one to succeed
+            "from_start", or "from_end". "automatic" attempts "independent" and then
+            each of these in that order, returning the first one to succeed. An
+            "independent" path that forms new bonds (see below) does not count as
+            success.
         rtol: default 1e-4, relative tolerance for convergence
         atol: default 1e-8, absolute tolerance for convergence
         weights: default :class:`None`, weights used for each internal coordinate in the
@@ -591,80 +593,53 @@ def RIC_interpolate(
             opt_alg=opt_alg,
         )
 
-    path: list[Cartesian]
-    if schedule == "independent":
-        # A single repeated structure says nothing about which way a dihedral travels.
-        seeds_are_a_path = not isinstance(seeds, Cartesian)
-        seeds = _get_start_guess(start, end, N, seeds)
-
+    def get_coord_idx() -> Primitives:
         if coord_idx is None:
-            coord_idx = get_primitives_idx(
+            return get_primitives_idx(
                 start, end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
             )
+        return coord_idx
 
-        path = _RIC_interpolate_indpdt(
-            start, end, N, coord_idx, to_cart, seeds, seeds_are_a_path
-        )
-
-    elif schedule == "from_both":
-        path = _RIC_interpolate_from_both(
+    def independent() -> list[Cartesian]:
+        # A single repeated structure says nothing about which way a dihedral travels.
+        seeds_are_a_path = not isinstance(seeds, Cartesian)
+        return _RIC_interpolate_indpdt(
             start,
             end,
             N,
+            get_coord_idx(),
             to_cart,
-            linearity_thrshld,
-            bond_dict,
-            seeds,
+            _get_start_guess(start, end, N, seeds),
+            seeds_are_a_path,
         )
 
-    elif schedule == "from_start":
-        if coord_idx is None:
-            coord_idx = get_primitives_idx(
-                start, end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
-            )
-        path = _RIC_interpolate_from_start(start, end, N, coord_idx, to_cart, seeds)
+    def from_both() -> list[Cartesian]:
+        return _RIC_interpolate_from_both(
+            start, end, N, to_cart, linearity_thrshld, bond_dict, seeds
+        )
 
-    elif schedule == "from_end":
+    def from_start() -> list[Cartesian]:
+        return _RIC_interpolate_from_start(
+            start, end, N, get_coord_idx(), to_cart, seeds
+        )
+
+    def from_end() -> list[Cartesian]:
         # from_end is simply from_start but end and start are swapped.
-        if coord_idx is None:
-            coord_idx = get_primitives_idx(
-                start, end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
-            )
         # The path is built end->start, so per-image seeds are reversed as well.
         inner_seeds = list(reversed(seeds)) if isinstance(seeds, Sequence) else seeds
-        path = list(
+        return list(
             reversed(
                 _RIC_interpolate_from_start(
-                    end, start, N, coord_idx, to_cart, inner_seeds
+                    end, start, N, get_coord_idx(), to_cart, inner_seeds
                 )
             )
         )
 
-    elif schedule == "automatic":
+    def automatic() -> list[Cartesian]:
         # Every schedule tried below checks its own path for new bonds.
         AutoSchedules: TypeAlias = Literal[
             "independent", "from_both", "from_start", "from_end"
         ]
-
-        def run_interpolate(
-            auto_schedule: AutoSchedules,
-        ) -> list[Cartesian]:
-            return RIC_interpolate(
-                start,
-                end,
-                N,
-                opt_alg=opt_alg,
-                coord_idx=coord_idx,
-                weights=weights,
-                max_iter=max_iter,
-                seeds=seeds,
-                bond_dict=bond_dict,
-                linearity_thrshld=linearity_thrshld,
-                schedule=auto_schedule,
-                rtol=rtol,
-                atol=atol,
-            )
-
         strategies: Final[Sequence[AutoSchedules]] = [
             "independent",
             "from_both",
@@ -673,19 +648,52 @@ def RIC_interpolate(
         ]
         for mode in strategies:
             try:
-                return run_interpolate(mode)
+                path = RIC_interpolate(
+                    start,
+                    end,
+                    N,
+                    opt_alg=opt_alg,
+                    coord_idx=coord_idx,
+                    weights=weights,
+                    default_weights=default_weights,
+                    max_iter=max_iter,
+                    seeds=seeds,
+                    bond_dict=bond_dict,
+                    linearity_thrshld=linearity_thrshld,
+                    schedule=mode,
+                    rtol=rtol,
+                    atol=atol,
+                )
             except (ConvergenceError, UndefinedDihedral):
                 if mode != "from_end":
                     warn(f"{mode} scheduling failed; attempting next strategy")
-        else:  # noqa: PLW0120
-            raise RuntimeError("All scheduling strategies failed")
+                continue
+            if mode == "independent" and _connectivity_changed(path, joint_bonds()):
+                warn(
+                    "independent scheduling formed new bonds; attempting next strategy"
+                )
+                continue
+            return path
+        raise RuntimeError("All scheduling strategies failed")
 
-    else:
-        assert_never(schedule)
+    def joint_bonds() -> BondDict:
+        return _find_joint_bond_dict(start, end) if bond_dict is None else bond_dict
 
-    new_bonds = _connectivity_changed(
-        path, _find_joint_bond_dict(start, end) if bond_dict is None else bond_dict
-    )
+    match schedule:
+        case "independent":
+            path = independent()
+        case "from_both":
+            path = from_both()
+        case "from_start":
+            path = from_start()
+        case "from_end":
+            path = from_end()
+        case "automatic":
+            return automatic()
+        case _:
+            assert_never(schedule)
+
+    new_bonds = _connectivity_changed(path, joint_bonds())
     if new_bonds:
         warn(
             f"The {schedule} schedule produced a path that forms bonds which are "
