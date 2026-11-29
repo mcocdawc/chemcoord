@@ -593,10 +593,15 @@ def RIC_interpolate(
             opt_alg=opt_alg,
         )
 
+    # The bonds of start and end. They define the primitives of independent and the
+    # reference for new bonds. The sequential schedules ``from_*``
+    # get ``bond_dict`` itself, because their connectivity can change.
+    joint_bonds = _find_joint_bond_dict(start, end) if bond_dict is None else bond_dict
+
     def get_coord_idx() -> Primitives:
         if coord_idx is None:
             return get_primitives_idx(
-                start, end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
+                start, end, bonds=joint_bonds, linearity_thrshld=linearity_thrshld
             )
         return coord_idx
 
@@ -615,12 +620,12 @@ def RIC_interpolate(
 
     def from_both() -> list[Cartesian]:
         return _RIC_interpolate_from_both(
-            start, end, N, to_cart, linearity_thrshld, bond_dict, seeds
+            start, end, N, to_cart, linearity_thrshld, bond_dict, seeds, coord_idx
         )
 
     def from_start() -> list[Cartesian]:
         return _RIC_interpolate_from_start(
-            start, end, N, get_coord_idx(), to_cart, seeds
+            start, end, N, to_cart, linearity_thrshld, bond_dict, seeds, coord_idx
         )
 
     def from_end() -> list[Cartesian]:
@@ -630,7 +635,14 @@ def RIC_interpolate(
         return list(
             reversed(
                 _RIC_interpolate_from_start(
-                    end, start, N, get_coord_idx(), to_cart, inner_seeds
+                    end,
+                    start,
+                    N,
+                    to_cart,
+                    linearity_thrshld,
+                    bond_dict,
+                    inner_seeds,
+                    coord_idx,
                 )
             )
         )
@@ -668,16 +680,13 @@ def RIC_interpolate(
                 if mode != "from_end":
                     warn(f"{mode} scheduling failed; attempting next strategy")
                 continue
-            if mode == "independent" and _connectivity_changed(path, joint_bonds()):
+            if mode == "independent" and _connectivity_changed(path, joint_bonds):
                 warn(
                     "independent scheduling formed new bonds; attempting next strategy"
                 )
                 continue
             return path
         raise RuntimeError("All scheduling strategies failed")
-
-    def joint_bonds() -> BondDict:
-        return _find_joint_bond_dict(start, end) if bond_dict is None else bond_dict
 
     match schedule:
         case "independent":
@@ -693,7 +702,7 @@ def RIC_interpolate(
         case _:
             assert_never(schedule)
 
-    new_bonds = _connectivity_changed(path, joint_bonds())
+    new_bonds = _connectivity_changed(path, joint_bonds)
     if new_bonds:
         warn(
             f"The {schedule} schedule produced a path that forms bonds which are "
@@ -962,18 +971,31 @@ def _RIC_interpolate_from_start(
     start: Cartesian,
     end: Cartesian,
     N: int,
-    coord_idx: Primitives,
     to_cart: RIC_ToCartesian,
+    linearity_thrshld: float,
+    bond_dict: BondDict | None,
     seeds: Cartesian | Sequence[Cartesian] | None,
+    coord_idx: Primitives | None = None,
 ) -> list[Cartesian]:
-    q1 = start.get_ric(coord_idx)
-    q2: Final = end.get_ric(coord_idx)
+    """Step from ``start`` towards ``end``, one image at a time.
 
+    Unless ``coord_idx`` is given, the primitives are chosen anew at every step for
+    the current image and ``end``, as in :func:`_RIC_interpolate_from_both`. So
+    dihedrals that become collinear on the way are replaced by bendings, and with
+    ``bond_dict=None`` the connectivity follows the current image.
+    """
     path = [start]
     # The rest of the previous step's change, so the branch is not re-decided per image.
     remaining: dict[Coordinate, float] | None = None
     for i in range(1, N - 1):
-        q1 = path[i - 1].get_ric(coord_idx)
+        step_idx = (
+            get_primitives_idx(
+                path[i - 1], end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
+            )
+            if coord_idx is None
+            else coord_idx
+        )
+        q1, q2 = path[i - 1].get_ric(step_idx), end.get_ric(step_idx)
         Δq = _consistent_dihedral_branch(
             (q2 - q1).minimize_dihedral(), path[i - 1], end, remaining
         )
@@ -1001,11 +1023,15 @@ def _RIC_interpolate_from_both(
     linearity_thrshld: float,
     bond_dict: BondDict | None,
     seeds: Cartesian | Sequence[Cartesian] | None,
+    coord_idx: Primitives | None = None,
 ) -> list[Cartesian]:
+    """Step from ``start`` and ``end`` inwards, one image on each side at a time.
+
+    Unless ``coord_idx`` is given, the primitives are chosen anew at every step for
+    the two current fronts. So dihedrals that become collinear on the way are replaced
+    by bendings, and with ``bond_dict=None`` the connectivity follows the fronts.
+    """
     from_start, from_end = [start], [end]
-    coord_idx = get_primitives_idx(
-        start, end, bonds=bond_dict, linearity_thrshld=linearity_thrshld
-    )
 
     # If there is an odd number of N we skip a final computation
     is_even: Final = (N + 1) % 2
@@ -1016,11 +1042,15 @@ def _RIC_interpolate_from_both(
         n_to_add = N - 2 * (i + 1)
         x1, x2 = from_start[-1], from_end[-1]
 
-        coord_idx = get_primitives_idx(
-            x1, x2, bonds=bond_dict, linearity_thrshld=linearity_thrshld
+        step_idx = (
+            get_primitives_idx(
+                x1, x2, bonds=bond_dict, linearity_thrshld=linearity_thrshld
+            )
+            if coord_idx is None
+            else coord_idx
         )
 
-        q1, q2 = x1.get_ric(coord_idx), x2.get_ric(coord_idx)
+        q1, q2 = x1.get_ric(step_idx), x2.get_ric(step_idx)
         Δq = _consistent_dihedral_branch(
             (q2 - q1).minimize_dihedral(), x1, x2, remaining
         )
