@@ -44,11 +44,10 @@ workflows:
   sample:
     jobs:
       - py310
-      - py310_analysis
       - py311
-      - py311_analysis
       - py312
       - py313
+      - py313_analysis
 
 jobs:
   py310:
@@ -56,18 +55,8 @@ jobs:
     docker:
       - image: cimg/python:3.10
 
-  py310_analysis:
-    <<: *analysis
-    docker:
-      - image: cimg/python:3.10
-
   py311:
     <<: *run_tests
-    docker:
-      - image: cimg/python:3.11
-
-  py311_analysis:
-    <<: *analysis
     docker:
       - image: cimg/python:3.11
 
@@ -78,5 +67,10 @@ jobs:
 
   py313:
     <<: *run_tests
+    docker:
+      - image: cimg/python:3.13
+
+  py313_analysis:
+    <<: *analysis
     docker:
       - image: cimg/python:3.13

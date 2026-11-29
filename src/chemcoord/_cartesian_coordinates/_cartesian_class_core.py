@@ -919,7 +919,6 @@ class CartesianCore(PandasWrapper, GenericCore):  # noqa: PLW1641
         # is a dihedral really 90 or 270 degrees?
         # Equivalent to direction of rotation of dihedral
         where_to_modify = np.sum(BA * np.cross(n1, n2, axis=1), axis=1) > 0
-        where_to_modify = np.nonzero(where_to_modify)[0]
 
         length = indices.shape[0] - start_row
         sign = np.full(length, 1, dtype="float64")
