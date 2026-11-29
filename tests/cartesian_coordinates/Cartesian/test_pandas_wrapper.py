@@ -56,3 +56,28 @@ Created by chemcoord http://chemcoord.readthedocs.io/
 
     with pytest.warns(DeprecationWarning):
         assert molecule.write_xyz() in expected
+
+
+def test_replace():
+    water = molecule.copy()
+    water.metadata["name"] = "water"
+
+    # The dict-of-dicts form must not be combined with a ``value``.
+    replaced = water.replace({"atom": {"O": "S"}})
+    assert isinstance(replaced, cc.Cartesian)
+    assert replaced["atom"].tolist() == ["S", "H", "H", "S", "H", "H"]
+    assert replaced.metadata == {"name": "water"}
+    assert water["atom"].tolist() == ["O", "H", "H", "O", "H", "H"]
+
+    assert water.replace("H", "D")["atom"].tolist() == ["O", "D", "D", "O", "D", "D"]
+    assert water.replace(r"^O$", "Se", regex=True)["atom"].tolist() == [
+        "Se",
+        "H",
+        "H",
+        "Se",
+        "H",
+        "H",
+    ]
+
+    assert water.replace({"atom": {"O": "S"}}, inplace=True) is None
+    assert water["atom"].tolist() == ["S", "H", "H", "S", "H", "H"]
