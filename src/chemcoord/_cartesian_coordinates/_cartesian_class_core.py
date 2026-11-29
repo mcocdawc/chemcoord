@@ -1325,7 +1325,7 @@ class CartesianCore(PandasWrapper, GenericCore):  # noqa: PLW1641
             # Happens if molecule consists of only one atom
             new["distance"] = norm((new - origin).loc[:, COORDS].values)
         if sort:
-            new.sort_values(by="distance", inplace=True)
+            new = new.sort_values(by="distance")
         return new
 
     @overload

@@ -258,27 +258,15 @@ class PandasWrapper(indexers.Molecule):
 
         Wrapper around the :meth:`pandas.DataFrame.sort_values` method.
         """
+        # pandas deprecated ``inplace`` (PDEP-8), so the sorted frame is reassigned.
+        frame = self._frame.sort_values(
+            by, axis=axis, ascending=ascending, kind=kind, na_position=na_position
+        )
         if inplace:
-            self._frame.sort_values(
-                by,
-                axis=axis,
-                ascending=ascending,
-                inplace=inplace,
-                kind=kind,
-                na_position=na_position,
-            )
+            self._frame = frame
             return None
         else:
-            new = self.__class__(
-                frame=self._frame.sort_values(
-                    by,
-                    axis=axis,
-                    ascending=ascending,
-                    inplace=inplace,
-                    kind=kind,
-                    na_position=na_position,
-                )
-            )
+            new = self.__class__(frame=frame)
             new.metadata = self.metadata.copy()
             new._metadata = copy.deepcopy(self._metadata)
             return new
@@ -321,29 +309,20 @@ class PandasWrapper(indexers.Molecule):
 
         Wrapper around the :meth:`pandas.DataFrame.sort_index` method.
         """
+        # pandas deprecated ``inplace`` (PDEP-8), so the sorted frame is reassigned.
+        frame = self._frame.sort_index(
+            axis=axis,
+            level=level,
+            ascending=ascending,
+            kind=kind,
+            na_position=na_position,
+            sort_remaining=sort_remaining,
+        )
         if inplace:
-            self._frame.sort_index(
-                axis=axis,
-                level=level,
-                ascending=ascending,
-                inplace=inplace,
-                kind=kind,
-                na_position=na_position,
-                sort_remaining=sort_remaining,
-            )
+            self._frame = frame
             return None
         else:
-            new = self.__class__(
-                self._frame.sort_index(
-                    axis=axis,
-                    level=level,
-                    ascending=ascending,
-                    inplace=inplace,
-                    kind=kind,
-                    na_position=na_position,
-                    sort_remaining=sort_remaining,
-                )
-            )
+            new = self.__class__(frame)
             new.metadata = self.metadata.copy()
             new._metadata = copy.deepcopy(self._metadata)
             return new
@@ -411,22 +390,13 @@ class PandasWrapper(indexers.Molecule):
                 "of a molecule."
             )
 
+        # pandas deprecated ``inplace`` (PDEP-8), so the new frame is reassigned.
+        new = self._frame.set_index(
+            keys, drop=drop, append=append, verify_integrity=verify_integrity
+        )
         if inplace:
-            self._frame.set_index(
-                keys,
-                drop=drop,
-                append=append,
-                inplace=inplace,
-                verify_integrity=verify_integrity,
-            )
+            self._frame = new
         else:
-            new = self._frame.set_index(
-                keys,
-                drop=drop,
-                append=append,
-                inplace=inplace,
-                verify_integrity=verify_integrity,
-            )
             return self.__class__(new, _metadata=self._metadata, metadata=self.metadata)
 
     def reset_index(self):

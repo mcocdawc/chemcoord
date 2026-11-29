@@ -710,7 +710,7 @@ class ZmatCore(PandasWrapper, GenericCore):  # noqa: PLW1641
 
         zmat_values = zmat.get_cartesian()._calculate_zmat_values(c_table)
         zmat.unsafe_loc[to_remove, ["bond", "angle", "dihedral"]] = zmat_values
-        zmat._frame.drop([has_dummies[k]["dummy_d"] for k in to_remove], inplace=True)
+        zmat._frame = zmat._frame.drop([has_dummies[k]["dummy_d"] for k in to_remove])
         warn(f"The dummy atoms {to_remove} were removed", UserWarning)
         for k in to_remove:
             zmat._metadata["has_dummies"].pop(k)

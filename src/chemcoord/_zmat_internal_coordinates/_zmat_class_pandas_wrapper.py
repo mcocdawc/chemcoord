@@ -47,7 +47,6 @@ class PandasWrapper:
             by,
             axis=axis,
             ascending=ascending,
-            inplace=False,
             kind=kind,
             na_position=na_position,
         )
@@ -63,15 +62,19 @@ class PandasWrapper:
         sort_remaining=True,
     ):
         """Sort object by labels (wrapper for pandas.DataFrame.sort_index)."""
-        return self._frame.sort_index(
+        # pandas deprecated ``inplace`` (PDEP-8), so the sorted frame is reassigned.
+        frame = self._frame.sort_index(
             axis=axis,
             level=level,
             ascending=ascending,
-            inplace=inplace,
             kind=kind,
             na_position=na_position,
             sort_remaining=sort_remaining,
         )
+        if inplace:
+            self._frame = frame
+            return None
+        return frame
 
     def insert(self, loc, column, value, allow_duplicates=False, inplace=False):
         """Insert column into molecule at specified location.

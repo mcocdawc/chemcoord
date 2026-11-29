@@ -142,7 +142,7 @@ class ZmatIO(ZmatCore, GenericIO):
             zmat_frame = pd.read_csv(
                 inputfile, comment="#", sep=r"\s+", names=["temp_index"] + cols
             )
-            zmat_frame.set_index("temp_index", drop=True, inplace=True)
+            zmat_frame = zmat_frame.set_index("temp_index", drop=True)
             zmat_frame.index.name = None
         if zmat_frame["b"].isna().iloc[0]:
             zmat_values = [1.27, 127.0, 127.0]
